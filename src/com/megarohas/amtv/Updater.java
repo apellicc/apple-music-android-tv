@@ -27,7 +27,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Updates from GitHub releases, like SmartTube: a check at start (at most every 6 hours) and from
+ * Updates from GitHub releases, like SmartTube: a check each time the app starts and from
  * Settings; when a newer build is out, one OK downloads it and Android's own installer asks to
  * confirm (Android 10 has no silent install for apps outside the Play Store).
  *
@@ -37,7 +37,7 @@ import java.util.regex.Pattern;
  */
 final class Updater {
     private static final String TAG = MainActivity.TAG;
-    private static final long EVERY = 6 * 3600_000L;
+    private static final long EVERY = 5 * 60_000L;          // starts close together (a profile switch): one check
     private static final Pattern VERSION = Pattern.compile("versionCode:\\s*(\\d+)");
     private static final Pattern SEMVER = Pattern.compile("(\\d+)\\.(\\d+)\\.(\\d+)");
     private static final String DEFAULT = "{\"repo\":\"megarohas/apple-music-android-tv\",\"tag\":\"\",\"apk\":\"amtv.apk\"}";
@@ -82,8 +82,10 @@ final class Updater {
         }
         android.content.SharedPreferences sp = a.getSharedPreferences("amtv", Context.MODE_PRIVATE);
         long now = System.currentTimeMillis();
-        if (!manual && now - sp.getLong("updateChecked", 0) < EVERY) return;
-        sp.edit().putLong("updateChecked", now).apply();
+        if (!manual) {                                    // at start; Settings' own check never delays this one
+            if (now - sp.getLong("updateChecked", 0) < EVERY) return;
+            sp.edit().putLong("updateChecked", now).apply();
+        }
         new Thread(() -> {
             try {
                 String tag = src.getString("tag");
