@@ -204,7 +204,16 @@
   function fetchFresh(key, path, params) {
     return (async () => {
       for (let i = 0; ; i++) {
-        try { return (await T.mk().api.music(path, params || {})).data; }
+        try {
+          const d = (await T.mk().api.music(path, params || {})).data;
+          // An answer that is only errors (e.g. 404, an id unknown in this country): a failure, with
+          // Apple's reason, rather than a crash further on and nothing cached.
+          if (d && d.errors && !d.data && !d.results) {
+            const er = d.errors[0] || {};
+            throw Object.assign(new Error(er.title || er.detail || 'API error'), { errorCode: er.status || er.code });
+          }
+          return d;
+        }
         catch (e) {
           if (i >= 2 || !/50\d|upstream/i.test(String(e && (e.errorCode || e.status || e.message)))) throw e;
           await new Promise(r => setTimeout(r, 400 * (i + 1)));
@@ -878,13 +887,21 @@ h2 { font-size: 18px; font-weight: 600; margin: 0 48px 4px; color: #f2f2f5; whit
   listeners.push(() => { document.removeEventListener('visibilitychange', onVisibility); clearTimeout(eqTimer); });
 
   // Now-playing marker on the tab; the tab itself stays out of the bar until music first plays.
-  let played = false, awake = null;
+  let played = false, awake = null, awakeOff = 0;
   function onState() {
     const mk = T.mk();
     tabEls.now.classList.toggle('playing', !!mk && (mk.playbackState === 2 || mk.playbackState === 1));
     // While music plays (or is loading/buffering) the TV's screensaver stays away; paused, it may come.
-    const on = !!mk && [1, 2, 6, 8].includes(mk.playbackState);
-    if (on !== awake) { awake = on; try { native.playing && native.playing(on); } catch (e) {} }
+    // Between two songs the state passes through ended/waiting for a moment: letting go of the screen
+    // there put a box idle for a while to sleep at once, and the music with it. So "on" is immediate,
+    // "off" only once the music has stayed stopped for 15 s.
+    const on = !!mk && [1, 2, 6, 7, 8].includes(mk.playbackState);
+    clearTimeout(awakeOff);
+    if (on && awake !== true) { awake = true; try { native.playing && native.playing(true); } catch (e) {} }
+    else if (!on && awake !== false) awakeOff = setTimeout(() => {
+      awake = false;
+      try { native.playing && native.playing(false); } catch (e) {}
+    }, awake === null ? 0 : 15000);
     if (!played && mk && mk.playbackState === 2) played = true;
     tabEls.now.hidden = !played && tab !== 'now';
     eqStep();

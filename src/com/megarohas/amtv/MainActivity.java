@@ -87,8 +87,12 @@ public class MainActivity extends Activity {
     private final Runnable pauseIfLeft = () -> {
         if (started || dreaming) return;
         Log.i(TAG, "left the app: pause");
-        web.evaluateJavascript("try{MusicKit.getInstance().pause()}catch(e){}", null);
+        // A line in the page's diagnostics log: music that stops "by itself" may be this.
+        web.evaluateJavascript("try{if(MusicKit.getInstance().isPlaying&&window.__amtv)__amtv.diag({ev:'paused-left-app'})}catch(e){}"
+                + "try{MusicKit.getInstance().pause()}catch(e){}", null);
     };
+    private boolean musicOn;                                  // the page says music plays (Bridge.playing)
+    private String pendingDiag;                               // a diagnostics line for the next page load
     private String storefrontReload;                          // the storefront the site was reopened in
     private String pendingPlay;                               // `--es play ra.…`, kept until the page takes it
 
@@ -581,6 +585,10 @@ public class MainActivity extends Activity {
             Log.i(TAG, "page finished " + url);
             if (!pageReady) setStatus(str("status_interface"));
             v.evaluateJavascript(pageJs, null);
+            if (pendingDiag != null) {
+                v.evaluateJavascript("window.__amtv&&__amtv.diag(" + pendingDiag + ")", null);
+                pendingDiag = null;
+            }
             pageReady = true;
             flushPlay();
         }
@@ -604,6 +612,9 @@ public class MainActivity extends Activity {
             // The 2 GB box may kill the renderer under memory pressure: start over instead of crashing.
             Log.w(TAG, "renderer gone, crashed=" + d.didCrash());
             if (v == web) {
+                // The music went with it: say so in the diagnostics once the page is back.
+                pendingDiag = "{ev:'renderer-gone',crashed:" + d.didCrash() + ",playing:" + musicOn + "}";
+                setPlaying(false);
                 pageReady = false;
                 for (WebView p : popups) { pages.removeView(p); p.destroy(); }
                 popups.clear();
@@ -660,9 +671,20 @@ public class MainActivity extends Activity {
         /** The page focused a text field from a remote key (not a user gesture), so Chromium won't. */
         @JavascriptInterface
         public void keyboard() {
+            runOnUiThread(() -> showKeyboard(web));
+        }
+
+        /**
+         * The same, with where the field is (CSS pixels): it gets a finger tap there, which the browser
+         * takes as the person's own and answers with the keyboard every time. Asking the keyboard
+         * service directly works only now and then: once a search has been typed and sent, OK on the
+         * box focused the field again but the keyboard stayed away. That ask follows as a fallback.
+         */
+        @JavascriptInterface
+        public void keyboard(float x, float y) {
             runOnUiThread(() -> {
-                web.requestFocus();
-                ((InputMethodManager) getSystemService(INPUT_METHOD_SERVICE)).showSoftInput(web, 0);
+                tapAt(web, x, y);
+                web.postDelayed(() -> showKeyboard(web), 250);
             });
         }
 
@@ -701,11 +723,7 @@ public class MainActivity extends Activity {
         /** Music is playing: keep the screen on so the TV's screensaver doesn't cover the player. */
         @JavascriptInterface
         public void playing(boolean on) {
-            runOnUiThread(() -> {
-                if (on) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-                else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-                Log.i(TAG, on ? "keep screen on" : "screen may sleep");
-            });
+            runOnUiThread(() -> setPlaying(on));
         }
 
         /** The interface language picked in Settings ("" = follow the system), for the splash lines. */
@@ -863,6 +881,20 @@ public class MainActivity extends Activity {
         startActivity(new Intent(this, Restart.class).putExtra(Restart.EXTRA_PID, android.os.Process.myPid()));
     }
 
+    private void showKeyboard(WebView v) {
+        v.requestFocus();
+        ((InputMethodManager) getSystemService(INPUT_METHOD_SERVICE)).showSoftInput(v, 0);
+    }
+
+    /** While music plays: the screen stays on, and the app runs as a media player (PlaybackService). */
+    private void setPlaying(boolean on) {
+        if (on) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        if (on != musicOn) PlaybackService.set(this, on);
+        musicOn = on;
+        Log.i(TAG, on ? "keep screen on" : "screen may sleep");
+    }
+
     private void setTv(boolean on) {
         tv = on;
         cursor.setVisibility(on ? View.INVISIBLE : View.VISIBLE);
@@ -1007,6 +1039,11 @@ public class MainActivity extends Activity {
     public boolean dispatchKeyEvent(KeyEvent e) {
         if (web == null) return super.dispatchKeyEvent(e);    // "Who's listening?" is up
         int k = e.getKeyCode();
+        // The on-screen keyboard's Enter belongs to the field being typed in (it sends the search),
+        // not to the remote's handling, where it would be OK on the page. Only Enter: a phone used as
+        // a remote may send its arrows through the keyboard service too.
+        if ((k == KeyEvent.KEYCODE_ENTER || k == KeyEvent.KEYCODE_NUMPAD_ENTER)
+                && (e.getFlags() & (KeyEvent.FLAG_SOFT_KEYBOARD | KeyEvent.FLAG_EDITOR_ACTION)) != 0) return super.dispatchKeyEvent(e);
         if (splash != null && k != KeyEvent.KEYCODE_BACK) return true;   // nothing to press yet
         if (tv && tvDispatch(e)) return true;
         if (signinOnTop() && signinDispatch(e)) return true;
@@ -1077,6 +1114,7 @@ public class MainActivity extends Activity {
             return;
         }
         unregisterReceiver(dreams);
+        if (musicOn) PlaybackService.set(this, false);
         AccessibilityManager am = (AccessibilityManager) getSystemService(ACCESSIBILITY_SERVICE);
         am.removeAccessibilityStateChangeListener(a11yChanged);
         am.removeTouchExplorationStateChangeListener(touchChanged);
