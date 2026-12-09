@@ -39,7 +39,7 @@ final class Updater {
     private static final String TAG = MainActivity.TAG;
     private static final long EVERY = 60_000L;              // starts close together (a profile switch): one check
     /** Fork builds: say on screen what the check at start does (to see it work on the TV). */
-    private static final boolean SHOW = true;
+    private static final boolean SHOW = false;
     private static final Pattern VERSION = Pattern.compile("versionCode:\\s*(\\d+)");
     private static final Pattern SEMVER = Pattern.compile("(\\d+)\\.(\\d+)\\.(\\d+)");
     private static final String DEFAULT = "{\"repo\":\"megarohas/apple-music-android-tv\",\"tag\":\"\",\"apk\":\"amtv.apk\"}";
