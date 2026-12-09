@@ -1071,9 +1071,20 @@ public class MainActivity extends Activity {
 
     private boolean updateChecked;
 
+    /** While the app runs (it often stays in memory for days on a TV): check again every 12 hours. */
+    private final Runnable checkUpdateLater = new Runnable() {
+        @Override
+        public void run() {
+            if (isDestroyed()) return;
+            Updater.check(MainActivity.this, false, MainActivity.this::str);
+            new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(this, 12 * 3600_000L);
+        }
+    };
+
     private void checkUpdateOnce() {
         if (updateChecked || isFinishing()) return;
         updateChecked = true;
+        new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(checkUpdateLater, 12 * 3600_000L);
         Log.i(TAG, "update check at start");
         Updater.check(this, false, this::str);
     }
