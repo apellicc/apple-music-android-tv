@@ -53,7 +53,12 @@ final class Profiles {
             for (int i = 0; i < a.length(); i++) {
                 JSONObject o = a.getJSONObject(i);
                 int id = o.getInt("id");
-                if (id >= 0 && find(out, id) == null) out.add(new Profile(id, clean(o.optString("name"), id), photoUrl(o.optString("photo")), o.optBoolean("named")));
+                if (id >= 0 && find(out, id) == null) {
+                    String n = clean(o.optString("name"), id);
+                    // Saved before "named" existed: a name other than "Profile N" was typed by someone.
+                    boolean named = o.has("named") ? o.optBoolean("named") : !n.equals(String.format(defaultName, id + 1));
+                    out.add(new Profile(id, n, photoUrl(o.optString("photo")), named));
+                }
             }
         } catch (JSONException e) { /* unreadable: start over with the default profile */ }
         if (out.isEmpty()) out.add(new Profile(0, String.format(defaultName, 1), "", false));
