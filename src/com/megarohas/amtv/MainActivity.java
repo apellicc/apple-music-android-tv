@@ -40,6 +40,7 @@ import android.widget.ImageView;
 import android.widget.TextView;
 
 import java.io.ByteArrayOutputStream;
+import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.ArrayList;
@@ -801,6 +802,19 @@ public class MainActivity extends Activity {
             });
         }
 
+        /**
+         * The signed-in account's Apple Music profile picture (an mzstatic.com URL), or "" for none:
+         * kept for the top bar and downloaded for "Who's listening?", which shows before any page.
+         */
+        @JavascriptInterface
+        public void profilePhoto(String url) {
+            int id = profile;
+            String u = Profiles.photoUrl(url);
+            File f = Profiles.photoFile(MainActivity.this, id);
+            if (!profiles.setPhoto(id, u) && (u.isEmpty() || f.exists())) return;
+            new Thread(() -> downloadPhoto(u, f), "amtv-avatar").start();
+        }
+
         /** Delete another profile with its sign-in and data (never the one in use). */
         @JavascriptInterface
         public boolean deleteProfile(int id) {
@@ -839,11 +853,11 @@ public class MainActivity extends Activity {
 
         View first = null;
         for (Profiles.Profile p : l) {
-            View t = profileTile(p.name, initial(p.name), avatarColor(p.id), v -> start(p.id));
+            View t = profileTile(p.name, initial(p.name), avatarColor(p.id), Profiles.photoFile(this, p.id), v -> start(p.id));
             row.addView(t);
             if (p.id == cur || first == null) first = t;
         }
-        if (l.size() < Profiles.MAX) row.addView(profileTile(str("profile_add"), "+", 0xFF3A3A3C, v -> askName(str("profile_add"), "", name -> {
+        if (l.size() < Profiles.MAX) row.addView(profileTile(str("profile_add"), "+", 0xFF3A3A3C, null, v -> askName(str("profile_add"), "", name -> {
             int id = profiles.add(name);
             start(id >= 0 ? id : cur);
         })));
@@ -856,7 +870,7 @@ public class MainActivity extends Activity {
     private boolean pickerUp;                                 // Back on the picker: the last profile
 
     /** One avatar of the picker: a coloured circle with an initial, the name under it; grows when focused. */
-    private View profileTile(String name, String letter, int color, View.OnClickListener pick) {
+    private View profileTile(String name, String letter, int color, File photo, View.OnClickListener pick) {
         float dp = getResources().getDisplayMetrics().density;
         android.widget.LinearLayout t = new android.widget.LinearLayout(this);
         t.setOrientation(android.widget.LinearLayout.VERTICAL);
@@ -869,14 +883,34 @@ public class MainActivity extends Activity {
         android.graphics.drawable.GradientDrawable circle = new android.graphics.drawable.GradientDrawable();
         circle.setShape(android.graphics.drawable.GradientDrawable.OVAL);
         circle.setColor(color);
-        TextView av = new TextView(this);
-        av.setText(letter);
-        av.setTextColor(Color.WHITE);
-        av.setTextSize(44);
-        av.setTypeface(android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.BOLD));
-        av.setGravity(Gravity.CENTER);
+        // The circle (and the white ring when focused) behind either the picture or the initial.
+        FrameLayout av = new FrameLayout(this);
         av.setBackground(circle);
-        int size = (int) (120 * dp);
+        int size = (int) (120 * dp), ring = (int) (5 * dp);
+        android.graphics.Bitmap bmp = photo != null && photo.exists() ? android.graphics.BitmapFactory.decodeFile(photo.getPath()) : null;
+        if (bmp != null) {
+            ImageView img = new ImageView(this);
+            img.setImageBitmap(bmp);
+            img.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            img.setOutlineProvider(new ViewOutlineProvider() {
+                @Override
+                public void getOutline(View v, Outline o) {
+                    o.setOval(0, 0, v.getWidth(), v.getHeight());
+                }
+            });
+            img.setClipToOutline(true);
+            FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(-1, -1);
+            lp.setMargins(ring, ring, ring, ring);
+            av.addView(img, lp);
+        } else {
+            TextView letterView = new TextView(this);
+            letterView.setText(letter);
+            letterView.setTextColor(Color.WHITE);
+            letterView.setTextSize(44);
+            letterView.setTypeface(android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.BOLD));
+            letterView.setGravity(Gravity.CENTER);
+            av.addView(letterView, new FrameLayout.LayoutParams(-1, -1));
+        }
         t.addView(av, new android.widget.LinearLayout.LayoutParams(size, size));
 
         TextView nm = new TextView(this);
@@ -944,6 +978,36 @@ public class MainActivity extends Activity {
         });
         d.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE);
         d.show();
+    }
+
+    private static void downloadPhoto(String url, File f) {
+        if (url.isEmpty()) {
+            f.delete();
+            return;
+        }
+        File tmp = new File(f.getPath() + ".part");
+        try {
+            f.getParentFile().mkdirs();
+            java.net.HttpURLConnection c = (java.net.HttpURLConnection) new java.net.URL(url).openConnection();
+            c.setConnectTimeout(10000);
+            c.setReadTimeout(10000);
+            try (InputStream in = c.getInputStream(); java.io.FileOutputStream out = new java.io.FileOutputStream(tmp)) {
+                byte[] b = new byte[16384];
+                int n, total = 0;
+                while ((n = in.read(b)) > 0) {
+                    total += n;
+                    if (total > 2 * 1024 * 1024) throw new IOException("picture too big");
+                    out.write(b, 0, n);
+                }
+            } finally {
+                c.disconnect();
+            }
+            if (!tmp.renameTo(f)) throw new IOException("rename");
+            Log.i(TAG, "profile picture saved");
+        } catch (IOException e) {
+            tmp.delete();
+            Log.w(TAG, "profile picture: " + e);
+        }
     }
 
     /** A WebView's data directory is set once per process: start over in a new one (Restart). */

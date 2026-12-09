@@ -23,10 +23,12 @@ final class Profiles {
     static final class Profile {
         final int id;
         final String name;
+        final String photo;                           // the Apple Music profile picture's URL, or ""
 
-        Profile(int id, String name) {
+        Profile(int id, String name, String photo) {
             this.id = id;
             this.name = name;
+            this.photo = photo == null ? "" : photo;
         }
     }
 
@@ -49,10 +51,10 @@ final class Profiles {
             for (int i = 0; i < a.length(); i++) {
                 JSONObject o = a.getJSONObject(i);
                 int id = o.getInt("id");
-                if (id >= 0 && find(out, id) == null) out.add(new Profile(id, clean(o.optString("name"), id)));
+                if (id >= 0 && find(out, id) == null) out.add(new Profile(id, clean(o.optString("name"), id), photoUrl(o.optString("photo"))));
             }
         } catch (JSONException e) { /* unreadable: start over with the default profile */ }
-        if (out.isEmpty()) out.add(new Profile(0, String.format(defaultName, 1)));
+        if (out.isEmpty()) out.add(new Profile(0, String.format(defaultName, 1), ""));
         return out;
     }
 
@@ -78,15 +80,40 @@ final class Profiles {
         int id = 0;
         for (Profile p : l) id = Math.max(id, p.id);
         id++;
-        l.add(new Profile(id, clean(name, id)));
+        l.add(new Profile(id, clean(name, id), ""));
         save(l);
         return id;
     }
 
     void rename(int id, String name) {
         List<Profile> l = list();
-        for (int i = 0; i < l.size(); i++) if (l.get(i).id == id) l.set(i, new Profile(id, clean(name, id)));
+        for (int i = 0; i < l.size(); i++) if (l.get(i).id == id) l.set(i, new Profile(id, clean(name, id), l.get(i).photo));
         save(l);
+    }
+
+    /** Remember (or, with "", forget) a profile's picture URL; false when it didn't change. */
+    boolean setPhoto(int id, String url) {
+        String u = photoUrl(url);
+        List<Profile> l = list();
+        for (int i = 0; i < l.size(); i++) {
+            Profile p = l.get(i);
+            if (p.id != id) continue;
+            if (p.photo.equals(u)) return false;
+            l.set(i, new Profile(id, p.name, u));
+            save(l);
+            return true;
+        }
+        return false;
+    }
+
+    /** Only Apple's image servers: anything else is dropped. */
+    static String photoUrl(String url) {
+        return url != null && url.length() < 1000 && url.matches("https://[a-z0-9.-]+\\.mzstatic\\.com/[^\\s\"'<>]*") ? url : "";
+    }
+
+    /** The downloaded picture, shown by "Who's listening?" before any page loads. */
+    static File photoFile(Context c, int id) {
+        return new File(new File(c.getFilesDir(), "avatars"), id + ".jpg");
     }
 
     /** Forget a profile and delete its sign-in and data. Never the one this process is using. */
@@ -97,6 +124,7 @@ final class Profiles {
         l.remove(p);
         save(l);
         sp.edit().remove(storefrontKey(id)).commit();
+        photoFile(c, id).delete();
         String sfx = suffix(id);
         // WebView keeps its data in <data>/app_webview[_suffix] and its cache in <cache>/WebView[_suffix].
         deleteTree(new File(c.getDataDir(), sfx == null ? "app_webview" : "app_webview_" + sfx));
@@ -131,7 +159,7 @@ final class Profiles {
     private static JSONArray toJson(List<Profile> l) {
         JSONArray a = new JSONArray();
         try {
-            for (Profile p : l) a.put(new JSONObject().put("id", p.id).put("name", p.name));
+            for (Profile p : l) a.put(new JSONObject().put("id", p.id).put("name", p.name).put("photo", p.photo));
         } catch (JSONException e) { /* not with these values */ }
         return a;
     }

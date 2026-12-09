@@ -552,8 +552,20 @@ h2 { font-size: 18px; font-weight: 600; margin: 0 48px 4px; color: #f2f2f5; whit
     const st = T.profiles(), p = st && st.list.find((x) => x.id === st.current);
     avatar.hidden = !p;
     if (!p) return;
-    avatar.textContent = ([...p.name.trim()][0] || '?').toUpperCase();
+    avatar.textContent = p.photo ? '' : ([...p.name.trim()][0] || '?').toUpperCase();
     avatar.style.background = AVATAR_COLORS[Math.abs(p.id) % AVATAR_COLORS.length];
+    if (p.photo) avatar.style.background = 'center / cover no-repeat url("' + p.photo.replace(/["\\]/g, '') + '")';
+  };
+  // The account's Apple Music profile picture (when it has an Apple Music profile), for the avatar
+  // here and on "Who's listening?". No picture: the initial stays.
+  T.loadPhoto = async function () {
+    if (!native.profilePhoto) return;
+    try {
+      const r = await T.api('/v1/me/social-profile', {}, 6 * 3600e3);
+      const a = r && r.data && r.data[0] && r.data[0].attributes;
+      native.profilePhoto(a && a.artwork ? T.art(a.artwork, 300) : '');
+      T.paintAvatar();
+    } catch (e) { console.log('amtv profile picture', e); }
     avatar.title = p.name;
   };
   nav.append(avatar);
@@ -1175,6 +1187,7 @@ h2 { font-size: 18px; font-weight: 600; margin: 0 48px 4px; color: #f2f2f5; whit
       if (signinEl) { signinEl.remove(); signinEl = null; nav.hidden = false; T.toast(T.t('Вы вошли в Apple Music')); }
       T.show();
       storefrontThenPlay(mk);
+      T.loadPhoto();
     });
     T.on('authReflectionDidComplete', () => diag(Object.assign({ ev: 'session-cookies-done' }, mkState(mk))));
     T.booted = true;
@@ -1182,7 +1195,7 @@ h2 { font-size: 18px; font-weight: 600; margin: 0 48px 4px; color: #f2f2f5; whit
     watchStarts(mk);
     setTimeout(warmUp, 2500);
     [0, 3000, 8000, 15000].forEach((ms) => setTimeout(T.paintIcons, ms));
-    if (mk.isAuthorized) T.show();
+    if (mk.isAuthorized) { T.show(); T.loadPhoto(); }
     else T.signin();
     storefrontThenPlay(mk);
   };
