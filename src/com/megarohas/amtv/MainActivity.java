@@ -177,7 +177,8 @@ public class MainActivity extends Activity {
         f.addAction(Intent.ACTION_SCREEN_OFF);
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(dreams, f, Context.RECEIVER_NOT_EXPORTED);
         else registerReceiver(dreams, f);
-        pages.postDelayed(() -> Updater.check(this, false, this::str), 20000);   // once the music app is up
+        // The update check at start: once the interface is up (Bridge.ready), or after 30 s at the latest.
+        new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(this::checkUpdateOnce, 30000);
     }
 
     @Override
@@ -709,6 +710,7 @@ public class MainActivity extends Activity {
          */
         @JavascriptInterface
         public void ready() {
+            runOnUiThread(() -> pages.postDelayed(MainActivity.this::checkUpdateOnce, 3000));
             runOnUiThread(() -> {
                 if (!pageReady) return;
                 int gen = splashGen;
@@ -1065,6 +1067,15 @@ public class MainActivity extends Activity {
 
     private boolean keepPlaying() {
         return getSharedPreferences("amtv", MODE_PRIVATE).getBoolean("keepPlaying", true);
+    }
+
+    private boolean updateChecked;
+
+    private void checkUpdateOnce() {
+        if (updateChecked || isFinishing()) return;
+        updateChecked = true;
+        Log.i(TAG, "update check at start");
+        Updater.check(this, false, this::str);
     }
 
     /** A WebView's data directory is set once per process: start over in a new one (Restart). */
