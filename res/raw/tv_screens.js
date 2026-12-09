@@ -189,8 +189,8 @@
 
   S.radio = function (s) {
     load(s, async () => {
-      // By name, like Browse: the grouping's id differs from country to country (168577 is the US one,
-      // France has 168877), and with another country's id Radio failed with "reading '0'".
+      // By name, like Browse: the grouping's id differs from country to country (168577 doesn't exist
+      // in France, which has 168877), and with another country's id Radio failed with "reading '0'".
       const g = (await T.api('/v1/editorial/{sf}/groupings', { name: 'radio', platform: 'web', include: 'tabs',
         extend: 'editorialArtwork', 'limit[contents]': 12 }, 0, true)).data[0];
       const kids = rel(rel(g, 'tabs')[0], 'children').filter((k) => !/watch interviews|regardez les interviews/i.test(attrs(k).name || ''));
