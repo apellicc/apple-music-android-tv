@@ -414,7 +414,8 @@
         { label: T.t('Отмена'), run: () => {} },
         { label: T.t('Выйти'), run: () => mk.unauthorize().then(() => location.reload()) }]))),
       h('div', { class: 'msg', style: 'margin-top:30px;font-size:13px' },
-        T.t('Регион: ') + T.sf().toUpperCase() + T.t(' · Apple Music в браузере, интерфейс для пульта.')));
+        T.t('Регион: ') + T.sf().toUpperCase() + T.t(' · Apple Music в браузере, интерфейс для пульта.')
+        + (window.__amtvVersion ? ' · AMTV ' + window.__amtvVersion : '')));
     T.ready(s);
   };
 
