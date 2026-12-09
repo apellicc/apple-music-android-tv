@@ -46,8 +46,6 @@
             android:exported="false"
             android:foregroundServiceType="mediaPlayback" />
 
-        <receiver android:name=".Updater$Result" android:exported="false" />
-
         <!-- Switching profiles starts the app over in a new process (see Restart.java). -->
         <activity
             android:name=".Restart"
