@@ -86,7 +86,7 @@ public class MainActivity extends Activity {
         }
     };
     private final Runnable pauseIfLeft = () -> {
-        if (started || dreaming) return;
+        if (started || dreaming || keepPlaying()) return;
         Log.i(TAG, "left the app: pause");
         // A line in the page's diagnostics log: music that stops "by itself" may be this.
         web.evaluateJavascript("try{if(MusicKit.getInstance().isPlaying&&window.__amtv)__amtv.diag({ev:'paused-left-app'})}catch(e){}"
@@ -106,6 +106,7 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle state) {
         super.onCreate(state);
         profiles = new Profiles(this, localized().getString(R_string("profile_default")));   // the "%1$d" kept
+        if (processProfile < 0) profiles.wipePending(this);  // no WebView yet in this process: safe
         Intent i = getIntent();
         // "Who's listening?" on a plain start with several profiles; not after a switch (already
         // picked), nor for a voice command or a station to play (those go to the last profile).
@@ -782,13 +783,13 @@ public class MainActivity extends Activity {
             });
         }
 
-        /** Ask for a name, create the profile and switch to it (it starts signed out). */
+        /** Create a profile and switch to it: it starts signed out, and takes the account's name at sign-in. */
         @JavascriptInterface
         public void addProfile() {
-            runOnUiThread(() -> askName(str("profile_add"), "", name -> {
-                int id = profiles.add(name);
+            runOnUiThread(() -> {
+                int id = profiles.add("");
                 if (id >= 0) restartInto(id);
-            }));
+            });
         }
 
         @JavascriptInterface
@@ -815,16 +816,34 @@ public class MainActivity extends Activity {
             new Thread(() -> downloadPhoto(u, f), "amtv-avatar").start();
         }
 
+        /** Settings: keep the music going on the TV's home screen and in other apps (the default). */
+        @JavascriptInterface
+        public boolean keepPlayingOn() {
+            return keepPlaying();
+        }
+
+        @JavascriptInterface
+        public void setKeepPlaying(boolean on) {
+            getSharedPreferences("amtv", MODE_PRIVATE).edit().putBoolean("keepPlaying", on).apply();
+        }
+
         /** The account's name from its Apple Music profile: names the profile unless someone named it. */
         @JavascriptInterface
         public boolean profileAccountName(String name) {
             return profiles.setAccountName(profile, name);
         }
 
-        /** Delete another profile with its sign-in and data (never the one in use). */
+        /**
+         * Delete a profile with its sign-in and data. The one in use too: the app then starts over on
+         * the profiles left ("Who's listening?" when several), or signed out on a fresh one if none.
+         */
         @JavascriptInterface
         public boolean deleteProfile(int id) {
-            return profiles.remove(MainActivity.this, id, profile);
+            if (id != profile) return profiles.remove(MainActivity.this, id, profile);
+            if (profiles.get(id) == null) return false;
+            int left = profiles.removeInUse(id);
+            runOnUiThread(() -> restart(left > 1));
+            return true;
         }
     }
 
@@ -866,10 +885,10 @@ public class MainActivity extends Activity {
             row.addView(t);
             if (p.id == cur || first == null) first = t;
         }
-        if (l.size() < Profiles.MAX) row.addView(profileTile(str("profile_add"), "+", 0xFF3A3A3C, null, v -> askName(str("profile_add"), "", name -> {
-            int id = profiles.add(name);
+        if (l.size() < Profiles.MAX) row.addView(profileTile(str("profile_add"), "+", 0xFF3A3A3C, null, v -> {
+            int id = profiles.add("");                        // named after its account at sign-in
             start(id >= 0 ? id : cur);
-        })));
+        }));
         setContentView(page);
         pickerUp = true;
         View focus = first;
@@ -1022,12 +1041,23 @@ public class MainActivity extends Activity {
         }
     }
 
+    private boolean keepPlaying() {
+        return getSharedPreferences("amtv", MODE_PRIVATE).getBoolean("keepPlaying", true);
+    }
+
     /** A WebView's data directory is set once per process: start over in a new one (Restart). */
     private void restartInto(int id) {
         Log.i(TAG, "profile " + profile + " -> " + id + ": restarting");
         profiles.setCurrent(id);
+        restart(false);
+    }
+
+    /** Start over in a new process; ask: show "Who's listening?" there. */
+    private void restart(boolean ask) {
         if (web != null) CookieManager.getInstance().flush();
-        startActivity(new Intent(this, Restart.class).putExtra(Restart.EXTRA_PID, android.os.Process.myPid()));
+        if (musicOn) PlaybackService.set(this, false);
+        startActivity(new Intent(this, Restart.class).putExtra(Restart.EXTRA_PID, android.os.Process.myPid())
+                .putExtra(Restart.EXTRA_ASK, ask));
     }
 
     private void showKeyboard(WebView v) {

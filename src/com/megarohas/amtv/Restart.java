@@ -11,7 +11,7 @@ import android.os.Process;
  * then opens MainActivity again and goes away itself.
  */
 public class Restart extends Activity {
-    static final String EXTRA_PID = "pid";
+    static final String EXTRA_PID = "pid", EXTRA_ASK = "ask";
 
     @Override
     protected void onCreate(Bundle state) {
@@ -19,7 +19,7 @@ public class Restart extends Activity {
         int pid = getIntent().getIntExtra(EXTRA_PID, -1);
         if (pid > 0 && pid != Process.myPid()) Process.killProcess(pid);
         startActivity(new Intent(this, MainActivity.class)
-                .putExtra(MainActivity.EXTRA_PROFILE_CHOSEN, true)
+                .putExtra(MainActivity.EXTRA_PROFILE_CHOSEN, !getIntent().getBooleanExtra(EXTRA_ASK, false))
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK));
         finish();
         Process.killProcess(Process.myPid());

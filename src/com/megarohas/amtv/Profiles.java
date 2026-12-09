@@ -34,7 +34,7 @@ final class Profiles {
         }
     }
 
-    private static final String KEY_LIST = "profiles", KEY_CURRENT = "profile";
+    private static final String KEY_LIST = "profiles", KEY_CURRENT = "profile", KEY_NEXT_ID = "profileNextId", KEY_WIPE = "profilesToWipe";
     static final int MAX = 8, MAX_NAME = 30;
 
     private final SharedPreferences sp;
@@ -84,9 +84,10 @@ final class Profiles {
     int add(String name) {
         List<Profile> l = list();
         if (l.size() >= MAX) return -1;
-        int id = 0;
-        for (Profile p : l) id = Math.max(id, p.id);
-        id++;
+        // Ids are never reused: a deleted profile's data may still be waiting to be wiped (removeInUse).
+        int id = sp.getInt(KEY_NEXT_ID, 1);
+        for (Profile p : l) id = Math.max(id, p.id + 1);
+        sp.edit().putInt(KEY_NEXT_ID, id + 1).commit();
         l.add(new Profile(id, clean(name, id), "", typed(name)));
         save(l);
         return id;
@@ -152,13 +153,54 @@ final class Profiles {
         if (p == null || id == inUse || l.size() < 2) return false;
         l.remove(p);
         save(l);
+        wipe(c, id);
+        return true;
+    }
+
+    /**
+     * Forget the profile in use. Its WebView data can't be deleted by the process using it: it is
+     * wiped by the next start (wipePending), before any WebView. The next profile becomes current;
+     * with none left, a fresh one (signed out) takes its place. Returns how many profiles are left.
+     */
+    int removeInUse(int id) {
+        List<Profile> l = list();
+        Profile p = find(l, id);
+        if (p == null) return l.size();
+        l.remove(p);
+        try {
+            JSONArray w = new JSONArray(sp.getString(KEY_WIPE, "[]"));
+            w.put(id);
+            sp.edit().putString(KEY_WIPE, w.toString()).commit();
+        } catch (JSONException e) { /* then its data stays: harmless */ }
+        if (l.isEmpty()) {
+            int fresh = sp.getInt(KEY_NEXT_ID, 1);
+            fresh = Math.max(fresh, id + 1);
+            sp.edit().putInt(KEY_NEXT_ID, fresh + 1).commit();
+            l.add(new Profile(fresh, String.format(defaultName, 1), "", false));
+        }
+        save(l);
+        setCurrent(l.get(0).id);
+        return l.size();
+    }
+
+    /** At start, before any WebView: wipe the data of profiles deleted while in use. */
+    void wipePending(Context c) {
+        String w = sp.getString(KEY_WIPE, "[]");
+        if ("[]".equals(w)) return;
+        try {
+            JSONArray a = new JSONArray(w);
+            for (int i = 0; i < a.length(); i++) if (get(a.getInt(i)) == null) wipe(c, a.getInt(i));
+        } catch (JSONException e) { /* unreadable: nothing to wipe */ }
+        sp.edit().remove(KEY_WIPE).commit();
+    }
+
+    private void wipe(Context c, int id) {
         sp.edit().remove(storefrontKey(id)).commit();
         photoFile(c, id).delete();
         String sfx = suffix(id);
         // WebView keeps its data in <data>/app_webview[_suffix] and its cache in <cache>/WebView[_suffix].
         deleteTree(new File(c.getDataDir(), sfx == null ? "app_webview" : "app_webview_" + sfx));
         deleteTree(new File(c.getCacheDir(), sfx == null ? "WebView" : "WebView_" + sfx));
-        return true;
     }
 
     /** The WebView data directory suffix of a profile; null for profile 0 (the default directory). */
