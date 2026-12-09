@@ -193,8 +193,9 @@
       // France has 168877), and with another country's id Radio failed with "reading '0'".
       const g = (await T.api('/v1/editorial/{sf}/groupings', { name: 'radio', platform: 'web', include: 'tabs',
         extend: 'editorialArtwork', 'limit[contents]': 12 }, 0, true)).data[0];
-      const kids = rel(rel(g, 'tabs')[0], 'children').filter((k) => !/watch interviews|regardez les interviews/i.test(attrs(k).name || ''));
-      return editorial(kids);
+      // No filter by shelf name (that worked in English only): the video interviews shelf holds only
+      // videos, and editorial() already leaves out a shelf with nothing but videos, in every language.
+      return editorial(rel(rel(g, 'tabs')[0], 'children'));
     });
   };
 
