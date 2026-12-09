@@ -313,6 +313,10 @@ img { display: block; }
 .nav { position: absolute; top: 0; left: 0; right: 0; height: 64px; z-index: 5; display: flex; justify-content: center;
   align-items: center; background: #0a0a0a; transition: opacity .4s; }
 .nav.ghost:not(:focus-within):not(.has-focus) { opacity: 0; }
+.avatar { position: absolute; right: 28px; top: 13px; width: 38px; height: 38px; border-radius: 50%; display: flex;
+  align-items: center; justify-content: center; font-size: 17px; font-weight: 700; color: #fff;
+  transition: transform .15s, box-shadow .15s; }
+.avatar.focus { transform: scale(1.12); box-shadow: 0 0 0 3px #0a0a0a, 0 0 0 6px #fff; }
 .pill { display: flex; gap: 10px; padding: 6px 10px; border-radius: 999px; background: #1c1c1e; }
 .tab { padding: 8px 18px; border-radius: 999px; font-size: 13px; font-weight: 500; color: #9a9a9a; white-space: nowrap;
   display: flex; align-items: center; gap: 6px; transition: background-color .15s, color .15s, transform .15s, font-weight .25s; }
@@ -538,6 +542,22 @@ h2 { font-size: 18px; font-weight: 600; margin: 0 48px 4px; color: #f2f2f5; whit
     tabEls[id] = t;
     pill.append(t);
   }
+
+  // The profile in use, top right like Netflix: OK lists the profiles to switch to (MainActivity
+  // starts over on the one picked) and Settings' profile options. Only in an app with profiles.
+  const AVATAR_COLORS = ['#fa233b', '#0a84ff', '#30d158', '#ff9f0a', '#bf5af2', '#64d2ff', '#ff6482', '#ac8e68'];  // = MainActivity.avatarColor
+  T.profiles = () => { try { return JSON.parse(native.profiles()); } catch (e) { return null; } };
+  const avatar = h('div', { class: 'avatar f', onok: () => T.profilesMenu && T.profilesMenu(true) });
+  T.paintAvatar = function () {
+    const st = T.profiles(), p = st && st.list.find((x) => x.id === st.current);
+    avatar.hidden = !p;
+    if (!p) return;
+    avatar.textContent = ([...p.name.trim()][0] || '?').toUpperCase();
+    avatar.style.background = AVATAR_COLORS[Math.abs(p.id) % AVATAR_COLORS.length];
+    avatar.title = p.name;
+  };
+  nav.append(avatar);
+  T.paintAvatar();
 
   const stacks = {};
   let tab = null, prevTab = 'home';

@@ -116,6 +116,7 @@ public class MainActivity extends Activity {
 
     /** Open the WebView on a profile's data. A process already on another profile starts over. */
     private void start(int id) {
+        pickerUp = false;
         if (processProfile >= 0 && processProfile != id) {
             restartInto(id);
             return;
@@ -809,31 +810,103 @@ public class MainActivity extends Activity {
 
     // ---------------------------------------------------------------- profiles
 
-    /** "Who's listening?" before anything loads: the chosen profile's WebView data opens. */
+    /**
+     * "Who's listening?" before anything loads, full screen like Netflix: a round avatar per profile
+     * (and "+" to add one), the last one used focused. The chosen profile's WebView data opens.
+     */
     private void pickProfile() {
-        View blank = new View(this);
-        blank.setBackgroundColor(Color.BLACK);
-        setContentView(blank);
+        float dp = getResources().getDisplayMetrics().density;
         java.util.List<Profiles.Profile> l = profiles.list();
-        int cur = profiles.current(), checked = 0;
-        CharSequence[] names = new CharSequence[l.size() + (l.size() < Profiles.MAX ? 1 : 0)];
-        for (int i = 0; i < l.size(); i++) {
-            names[i] = l.get(i).name;
-            if (l.get(i).id == cur) checked = i;
+        int cur = profiles.current();
+
+        android.widget.LinearLayout page = new android.widget.LinearLayout(this);
+        page.setOrientation(android.widget.LinearLayout.VERTICAL);
+        page.setGravity(Gravity.CENTER);
+        page.setBackgroundColor(Color.BLACK);
+        TextView title = new TextView(this);
+        title.setText(str("profile_who"));
+        title.setTextColor(Color.WHITE);
+        title.setTextSize(34);
+        title.setTypeface(android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.BOLD));
+        title.setGravity(Gravity.CENTER);
+        page.addView(title);
+
+        android.widget.LinearLayout row = new android.widget.LinearLayout(this);
+        row.setOrientation(android.widget.LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER);
+        row.setPadding(0, (int) (48 * dp), 0, 0);
+        page.addView(row);
+
+        View first = null;
+        for (Profiles.Profile p : l) {
+            View t = profileTile(p.name, initial(p.name), avatarColor(p.id), v -> start(p.id));
+            row.addView(t);
+            if (p.id == cur || first == null) first = t;
         }
-        if (names.length > l.size()) names[l.size()] = "+ " + str("profile_add");
-        new android.app.AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
-                .setTitle(str("profile_who"))
-                .setSingleChoiceItems(names, checked, (d, which) -> {
-                    d.dismiss();
-                    if (which < l.size()) start(l.get(which).id);
-                    else askName(str("profile_add"), "", name -> {
-                        int id = profiles.add(name);
-                        start(id >= 0 ? id : cur);
-                    }, () -> start(cur));
-                })
-                .setOnCancelListener(d -> start(cur))       // Back: the last profile
-                .show();
+        if (l.size() < Profiles.MAX) row.addView(profileTile(str("profile_add"), "+", 0xFF3A3A3C, v -> askName(str("profile_add"), "", name -> {
+            int id = profiles.add(name);
+            start(id >= 0 ? id : cur);
+        })));
+        setContentView(page);
+        pickerUp = true;
+        View focus = first;
+        page.post(() -> focus.requestFocus());
+    }
+
+    private boolean pickerUp;                                 // Back on the picker: the last profile
+
+    /** One avatar of the picker: a coloured circle with an initial, the name under it; grows when focused. */
+    private View profileTile(String name, String letter, int color, View.OnClickListener pick) {
+        float dp = getResources().getDisplayMetrics().density;
+        android.widget.LinearLayout t = new android.widget.LinearLayout(this);
+        t.setOrientation(android.widget.LinearLayout.VERTICAL);
+        t.setGravity(Gravity.CENTER_HORIZONTAL);
+        t.setPadding((int) (22 * dp), (int) (10 * dp), (int) (22 * dp), (int) (10 * dp));
+        t.setFocusable(true);
+        t.setClickable(true);
+        t.setOnClickListener(pick);
+
+        android.graphics.drawable.GradientDrawable circle = new android.graphics.drawable.GradientDrawable();
+        circle.setShape(android.graphics.drawable.GradientDrawable.OVAL);
+        circle.setColor(color);
+        TextView av = new TextView(this);
+        av.setText(letter);
+        av.setTextColor(Color.WHITE);
+        av.setTextSize(44);
+        av.setTypeface(android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.BOLD));
+        av.setGravity(Gravity.CENTER);
+        av.setBackground(circle);
+        int size = (int) (120 * dp);
+        t.addView(av, new android.widget.LinearLayout.LayoutParams(size, size));
+
+        TextView nm = new TextView(this);
+        nm.setText(name);
+        nm.setTextColor(0xFF8E8E93);
+        nm.setTextSize(17);
+        nm.setGravity(Gravity.CENTER);
+        nm.setSingleLine(true);
+        nm.setEllipsize(TextUtils.TruncateAt.END);
+        nm.setMaxWidth((int) (150 * dp));
+        nm.setPadding(0, (int) (14 * dp), 0, 0);
+        t.addView(nm);
+
+        t.setOnFocusChangeListener((v, on) -> {
+            circle.setStroke(on ? (int) (4 * dp) : 0, Color.WHITE);
+            nm.setTextColor(on ? Color.WHITE : 0xFF8E8E93);
+            av.animate().scaleX(on ? 1.12f : 1f).scaleY(on ? 1.12f : 1f).setDuration(150).start();
+        });
+        return t;
+    }
+
+    /** The same colours as the avatar in the interface's top bar (tv_core.js AVATAR_COLORS). */
+    static int avatarColor(int id) {
+        int[] c = { 0xFFFA233B, 0xFF0A84FF, 0xFF30D158, 0xFFFF9F0A, 0xFFBF5AF2, 0xFF64D2FF, 0xFFFF6482, 0xFFAC8E68 };
+        return c[Math.abs(id) % c.length];
+    }
+
+    static String initial(String name) {
+        String n = name == null ? "" : name.trim();
+        return n.isEmpty() ? "?" : n.substring(0, n.offsetByCodePoints(0, 1)).toUpperCase(java.util.Locale.ROOT);
     }
 
     private void askName(String title, String initial, java.util.function.Consumer<String> done) {
@@ -1037,7 +1110,13 @@ public class MainActivity extends Activity {
 
     @Override
     public boolean dispatchKeyEvent(KeyEvent e) {
-        if (web == null) return super.dispatchKeyEvent(e);    // "Who's listening?" is up
+        if (web == null) {                                    // "Who's listening?" is up
+            if (pickerUp && e.getKeyCode() == KeyEvent.KEYCODE_BACK) {
+                if (e.getAction() == KeyEvent.ACTION_UP) start(profiles.current());
+                return true;
+            }
+            return super.dispatchKeyEvent(e);
+        }
         int k = e.getKeyCode();
         // The on-screen keyboard's Enter belongs to the field being typed in (it sends the search),
         // not to the remote's handling, where it would be OK on the page. Only Enter: a phone used as
