@@ -82,6 +82,15 @@ public class MainActivity extends Activity {
     private final BroadcastReceiver dreams = new BroadcastReceiver() {
         @Override
         public void onReceive(Context c, Intent i) {
+            // The box going to sleep (power button, TV off over HDMI-CEC): no one is listening, even
+            // with "keep playing" on. A screensaver doesn't turn the screen off, so it plays on.
+            if (Intent.ACTION_SCREEN_OFF.equals(i.getAction())) {
+                if (web == null) return;
+                Log.i(TAG, "screen off: pause");
+                web.evaluateJavascript("try{if(MusicKit.getInstance().isPlaying&&window.__amtv)__amtv.diag({ev:'paused-screen-off'})}catch(e){}"
+                        + "try{MusicKit.getInstance().pause()}catch(e){}", null);
+                return;
+            }
             dreaming = Intent.ACTION_DREAMING_STARTED.equals(i.getAction());
         }
     };
@@ -165,6 +174,7 @@ public class MainActivity extends Activity {
         playFrom(getIntent());
         IntentFilter f = new IntentFilter(Intent.ACTION_DREAMING_STARTED);
         f.addAction(Intent.ACTION_DREAMING_STOPPED);
+        f.addAction(Intent.ACTION_SCREEN_OFF);
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(dreams, f, Context.RECEIVER_NOT_EXPORTED);
         else registerReceiver(dreams, f);
     }
