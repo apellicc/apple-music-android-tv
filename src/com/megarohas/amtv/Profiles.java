@@ -24,11 +24,13 @@ final class Profiles {
         final int id;
         final String name;
         final String photo;                           // the Apple Music profile picture's URL, or ""
+        final boolean named;                          // a name typed by someone: the account's never replaces it
 
-        Profile(int id, String name, String photo) {
+        Profile(int id, String name, String photo, boolean named) {
             this.id = id;
             this.name = name;
             this.photo = photo == null ? "" : photo;
+            this.named = named;
         }
     }
 
@@ -51,10 +53,10 @@ final class Profiles {
             for (int i = 0; i < a.length(); i++) {
                 JSONObject o = a.getJSONObject(i);
                 int id = o.getInt("id");
-                if (id >= 0 && find(out, id) == null) out.add(new Profile(id, clean(o.optString("name"), id), photoUrl(o.optString("photo"))));
+                if (id >= 0 && find(out, id) == null) out.add(new Profile(id, clean(o.optString("name"), id), photoUrl(o.optString("photo")), o.optBoolean("named")));
             }
         } catch (JSONException e) { /* unreadable: start over with the default profile */ }
-        if (out.isEmpty()) out.add(new Profile(0, String.format(defaultName, 1), ""));
+        if (out.isEmpty()) out.add(new Profile(0, String.format(defaultName, 1), "", false));
         return out;
     }
 
@@ -80,15 +82,37 @@ final class Profiles {
         int id = 0;
         for (Profile p : l) id = Math.max(id, p.id);
         id++;
-        l.add(new Profile(id, clean(name, id), ""));
+        l.add(new Profile(id, clean(name, id), "", typed(name)));
         save(l);
         return id;
     }
 
     void rename(int id, String name) {
         List<Profile> l = list();
-        for (int i = 0; i < l.size(); i++) if (l.get(i).id == id) l.set(i, new Profile(id, clean(name, id), l.get(i).photo));
+        for (int i = 0; i < l.size(); i++) if (l.get(i).id == id) l.set(i, new Profile(id, clean(name, id), l.get(i).photo, typed(name)));
         save(l);
+    }
+
+    /**
+     * The signed-in account's own name (its Apple Music profile), for a profile nobody named:
+     * "Profile 2" becomes "Armando" at the first sign-in. False when nothing changed.
+     */
+    boolean setAccountName(int id, String name) {
+        if (!typed(name)) return false;
+        List<Profile> l = list();
+        for (int i = 0; i < l.size(); i++) {
+            Profile p = l.get(i);
+            String n = clean(name, id);
+            if (p.id != id || p.named || p.name.equals(n)) continue;
+            l.set(i, new Profile(id, n, p.photo, false));
+            save(l);
+            return true;
+        }
+        return false;
+    }
+
+    private static boolean typed(String name) {
+        return name != null && !name.trim().isEmpty();
     }
 
     /** Remember (or, with "", forget) a profile's picture URL; false when it didn't change. */
@@ -99,7 +123,7 @@ final class Profiles {
             Profile p = l.get(i);
             if (p.id != id) continue;
             if (p.photo.equals(u)) return false;
-            l.set(i, new Profile(id, p.name, u));
+            l.set(i, new Profile(id, p.name, u, p.named));
             save(l);
             return true;
         }
@@ -159,7 +183,7 @@ final class Profiles {
     private static JSONArray toJson(List<Profile> l) {
         JSONArray a = new JSONArray();
         try {
-            for (Profile p : l) a.put(new JSONObject().put("id", p.id).put("name", p.name).put("photo", p.photo));
+            for (Profile p : l) a.put(new JSONObject().put("id", p.id).put("name", p.name).put("photo", p.photo).put("named", p.named));
         } catch (JSONException e) { /* not with these values */ }
         return a;
     }

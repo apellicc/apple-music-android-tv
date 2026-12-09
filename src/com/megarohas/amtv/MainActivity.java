@@ -815,6 +815,12 @@ public class MainActivity extends Activity {
             new Thread(() -> downloadPhoto(u, f), "amtv-avatar").start();
         }
 
+        /** The account's name from its Apple Music profile: names the profile unless someone named it. */
+        @JavascriptInterface
+        public boolean profileAccountName(String name) {
+            return profiles.setAccountName(profile, name);
+        }
+
         /** Delete another profile with its sign-in and data (never the one in use). */
         @JavascriptInterface
         public boolean deleteProfile(int id) {
@@ -849,6 +855,9 @@ public class MainActivity extends Activity {
         row.setOrientation(android.widget.LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER);
         row.setPadding(0, (int) (48 * dp), 0, 0);
+        row.setClipChildren(false);
+        row.setClipToPadding(false);
+        page.setClipChildren(false);
         page.addView(row);
 
         View first = null;
@@ -878,6 +887,9 @@ public class MainActivity extends Activity {
         t.setPadding((int) (22 * dp), (int) (10 * dp), (int) (22 * dp), (int) (10 * dp));
         t.setFocusable(true);
         t.setClickable(true);
+        // The focused avatar grows past its box: nothing on the way may clip it to a square.
+        t.setClipToPadding(false);
+        t.setClipChildren(false);
         t.setOnClickListener(pick);
 
         android.graphics.drawable.GradientDrawable circle = new android.graphics.drawable.GradientDrawable();

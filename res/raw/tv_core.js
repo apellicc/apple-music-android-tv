@@ -576,6 +576,8 @@ h2 { font-size: 18px; font-weight: 600; margin: 0 48px 4px; color: #f2f2f5; whit
       // Profile artwork URLs can carry more placeholders than T.art fills ({c}: crop): fill or drop them.
       const url = a && a.artwork ? T.art(a.artwork, 300).replace('{c}', 'cc').replace(/\{[^}]*\}/g, '') : '';
       native.profilePhoto(url);
+      // "Profile 2" becomes the account's name, unless someone typed a name for it.
+      if (a && a.name && native.profileAccountName && native.profileAccountName(String(a.name)) && T.profilesChanged) T.profilesChanged();
       T.paintAvatar();
     } catch (e) { console.log('amtv profile picture', e); }
     avatar.title = p.name;
