@@ -37,7 +37,9 @@ import java.util.regex.Pattern;
  */
 final class Updater {
     private static final String TAG = MainActivity.TAG;
-    private static final long EVERY = 5 * 60_000L;          // starts close together (a profile switch): one check
+    private static final long EVERY = 60_000L;              // starts close together (a profile switch): one check
+    /** Fork builds: say on screen what the check at start does (to see it work on the TV). */
+    private static final boolean SHOW = true;
     private static final Pattern VERSION = Pattern.compile("versionCode:\\s*(\\d+)");
     private static final Pattern SEMVER = Pattern.compile("(\\d+)\\.(\\d+)\\.(\\d+)");
     private static final String DEFAULT = "{\"repo\":\"megarohas/apple-music-android-tv\",\"tag\":\"\",\"apk\":\"amtv.apk\"}";
@@ -83,8 +85,13 @@ final class Updater {
         android.content.SharedPreferences sp = a.getSharedPreferences("amtv", Context.MODE_PRIVATE);
         long now = System.currentTimeMillis();
         if (!manual) {                                    // at start; Settings' own check never delays this one
-            if (now - sp.getLong("updateChecked", 0) < EVERY) return;
+            long ago = now - sp.getLong("updateChecked", 0);
+            if (ago < EVERY) {
+                if (SHOW) toast(a, "AMTV: update check skipped (last one " + ago / 1000 + " s ago)");
+                return;
+            }
             sp.edit().putLong("updateChecked", now).apply();
+            if (SHOW) toast(a, "AMTV: checking for updates…");
         }
         new Thread(() -> {
             try {
@@ -115,10 +122,11 @@ final class Updater {
                     String shown = tag.isEmpty() ? rel.optString("tag_name") : String.valueOf(newer);
                     if (newer > mine && apk != null && apk.startsWith("https://github.com/")) offer(a, apk, shown, s);
                     else if (manual) toast(a, s.get("update_none"));
+                    else if (SHOW) toast(a, "AMTV: up to date (" + mine + " ≥ " + newer + ")");
                 });
             } catch (Exception e) {
                 Log.w(TAG, "update check: " + e);
-                if (manual) a.runOnUiThread(() -> toast(a, s.get("update_failed", e.getMessage())));
+                if (manual || SHOW) a.runOnUiThread(() -> toast(a, s.get("update_failed", e.getMessage())));
             }
         }, "amtv-update-check").start();
     }
