@@ -408,6 +408,7 @@
         { label: name, on: id === T.lang, run: () => { if (id !== T.lang) T.setLang(id); } })))),
       profilesItem(item),
       keepPlayingItem(item),
+      T.native.updatable && T.native.updatable() ? item(T.t('Проверить обновления'), T.t('Новая сборка AMTV с GitHub'), () => T.native.checkUpdate()) : null,
       item(T.t('Обновить данные'), T.t('Сбросить кэш подборок и медиатеки'), () => { T.forget(''); T.toast(T.t('Кэш сброшен')); }),
       item(T.t('Выйти из Apple ID'), null, () => T.menu(T.t('Выйти из Apple ID?'), [
         { label: T.t('Отмена'), run: () => {} },

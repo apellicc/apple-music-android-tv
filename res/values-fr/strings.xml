@@ -12,4 +12,13 @@
     <string name="profile_rename">Renommer ce profil</string>
     <string name="profile_name">Nom du profil</string>
     <string name="profile_default">Profil %1$d</string>
+    <string name="update_available">Mise à jour disponible</string>
+    <string name="update_message">Une nouvelle version d’AMTV (%1$s) est sortie. L’installer maintenant ? La musique s’arrête pendant l’installation.</string>
+    <string name="update_install">Installer</string>
+    <string name="update_later">Plus tard</string>
+    <string name="update_none">AMTV est à jour</string>
+    <string name="update_allow">Autorisez AMTV à installer des applis, puis réessayez</string>
+    <string name="update_downloading">Téléchargement de la mise à jour…</string>
+    <string name="update_failed">Échec de la mise à jour : %1$s</string>
+    <string name="update_not_this_build">Cette version ne se met pas à jour toute seule</string>
 </resources>

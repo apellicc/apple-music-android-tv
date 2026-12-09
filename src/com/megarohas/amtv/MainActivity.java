@@ -177,6 +177,7 @@ public class MainActivity extends Activity {
         f.addAction(Intent.ACTION_SCREEN_OFF);
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(dreams, f, Context.RECEIVER_NOT_EXPORTED);
         else registerReceiver(dreams, f);
+        pages.postDelayed(() -> Updater.check(this, false, this::str), 20000);   // once the music app is up
     }
 
     @Override
@@ -835,6 +836,17 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void setKeepPlaying(boolean on) {
             getSharedPreferences("amtv", MODE_PRIVATE).edit().putBoolean("keepPlaying", on).apply();
+        }
+
+        /** Settings: "Check for updates" exists only in builds that follow a release (the fork's CI). */
+        @JavascriptInterface
+        public boolean updatable() {
+            return Updater.source(MainActivity.this) != null;
+        }
+
+        @JavascriptInterface
+        public void checkUpdate() {
+            runOnUiThread(() -> Updater.check(MainActivity.this, true, MainActivity.this::str));
         }
 
         /** The account's name from its Apple Music profile: names the profile unless someone named it. */

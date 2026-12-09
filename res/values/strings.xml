@@ -13,4 +13,13 @@
     <string name="profile_rename">Rename this profile</string>
     <string name="profile_name">Profile name</string>
     <string name="profile_default">Profile %1$d</string>
+    <string name="update_available">Update available</string>
+    <string name="update_message">A new AMTV build (%1$s) is out. Install it now? Music stops while it installs.</string>
+    <string name="update_install">Install</string>
+    <string name="update_later">Later</string>
+    <string name="update_none">AMTV is up to date</string>
+    <string name="update_allow">Allow AMTV to install apps, then try again</string>
+    <string name="update_downloading">Downloading the update…</string>
+    <string name="update_failed">Update failed: %1$s</string>
+    <string name="update_not_this_build">This build doesn\'t update itself</string>
 </resources>

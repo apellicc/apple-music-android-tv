@@ -22,28 +22,54 @@ jobs:
       - name: Android SDK pieces
         run: |
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;36.0.0" "platforms;android-36" > /dev/null
-      # The same key every run (kept in the Actions cache), so a new build installs over the last.
+      # The same key every run, so a new build installs over the last: the AMTV_KEYSTORE secret
+      # (base64 of a keystore, password "android", alias androiddebugkey) when set, else a key
+      # kept in the Actions cache (lost after 7 days without a build).
       - uses: actions/cache@v4
         with:
           path: ~/.android/debug.keystore
           key: amtv-signing-key-v1
+      - name: Signing key from the AMTV_KEYSTORE secret
+        env:
+          KS: ${{ secrets.AMTV_KEYSTORE }}
+        run: |
+          [ -n "$KS" ] || { echo "no AMTV_KEYSTORE secret: cached key"; exit 0; }
+          mkdir -p ~/.android && echo "$KS" | base64 -d > ~/.android/debug.keystore
       - name: Signing key
         run: |
           test -f ~/.android/debug.keystore && exit 0
           mkdir -p ~/.android
           keytool -genkeypair -keystore ~/.android/debug.keystore -storepass android -keypass android \
             -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+      # A version that grows with every run, and where to look for the next one (Updater.java).
+      - name: Version and update source
+        run: |
+          code=$((10000 + GITHUB_RUN_NUMBER))
+          sed -i -E "s/android:versionCode=\"[0-9]+\"/android:versionCode=\"$code\"/; s/(android:versionName=\"[^\"]*)\"/\1-${GITHUB_REF_NAME//\//-}.$GITHUB_RUN_NUMBER\"/" AndroidManifest.xml
+          grep -E 'version(Code|Name)' AndroidManifest.xml
+          echo "CODE=$code" >> "$GITHUB_ENV"
+          apk=amtv-dev.apk; [ "$GITHUB_REF_NAME" = amtv-custom ] && apk=amtv-custom.apk
+          printf '{"repo":"%s","tag":"build-%s","apk":"%s"}\n' "$GITHUB_REPOSITORY" "${GITHUB_REF_NAME//\//-}" "$apk" > assets/update.json
+          cat assets/update.json
+      # The amtv-custom branch builds "AMTV Custom"; every other branch "AMTV Dev".
       - name: Build
-        run: make DEV=1 SDK="$ANDROID_HOME" JAVA_HOME="$JAVA_HOME"
+        run: |
+          if [ "$GITHUB_REF_NAME" = amtv-custom ]; then
+            make CUSTOM=1 SDK="$ANDROID_HOME" JAVA_HOME="$JAVA_HOME"; echo "APK=build-custom/amtv-custom.apk" >> "$GITHUB_ENV"; echo "NAME=AMTV Custom" >> "$GITHUB_ENV"
+          else
+            make DEV=1 SDK="$ANDROID_HOME" JAVA_HOME="$JAVA_HOME"; echo "APK=build-dev/amtv-dev.apk" >> "$GITHUB_ENV"; echo "NAME=AMTV Dev" >> "$GITHUB_ENV"
+          fi
       - uses: actions/upload-artifact@v4
         with:
-          name: amtv-dev
-          path: build-dev/amtv-dev.apk
+          name: apk
+          path: ${{ env.APK }}
       - name: Pre-release for the branch
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           tag="build-${GITHUB_REF_NAME//\//-}"
           gh release delete "$tag" --yes --cleanup-tag 2>/dev/null || true
-          gh release create "$tag" build-dev/amtv-dev.apk --prerelease --target "$GITHUB_SHA" \
-            --title "AMTV Dev ($GITHUB_REF_NAME)" --notes "Built from ${GITHUB_SHA::7}. Installs next to AMTV as \"AMTV Dev\"."
+          gh release create "$tag" "$APK" --prerelease --target "$GITHUB_SHA" \
+            --title "$NAME ($GITHUB_REF_NAME)" --notes "Built from ${GITHUB_SHA::7}. Installs next to AMTV as \"$NAME\".
+
+          versionCode: $CODE"
