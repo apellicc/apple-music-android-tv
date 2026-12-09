@@ -386,6 +386,7 @@
       // Every language under its own name: the item can be found from any of them, and each is one step away.
       item(T.t('Язык'), T.LANGS.map((l) => l[1]).join(' · '), () => T.menu(T.t('Язык'), T.LANGS.map(([id, name]) => (
         { label: name, on: id === T.lang, run: () => { if (id !== T.lang) T.setLang(id); } })))),
+      profilesItem(item),
       item(T.t('Обновить данные'), T.t('Сбросить кэш подборок и медиатеки'), () => { T.forget(''); T.toast(T.t('Кэш сброшен')); }),
       item(T.t('Выйти из Apple ID'), null, () => T.menu(T.t('Выйти из Apple ID?'), [
         { label: T.t('Отмена'), run: () => {} },
@@ -393,6 +394,44 @@
       h('div', { class: 'msg', style: 'margin-top:30px;font-size:13px' },
         T.t('Регион: ') + T.sf().toUpperCase() + T.t(' · Apple Music в браузере, интерфейс для пульта.')));
     T.ready(s);
+  };
+
+  // Several Apple IDs on one TV. Each profile keeps its own sign-in, cache and region; the app
+  // (MainActivity / Profiles.java) starts over on the profile picked, signed out for a new one.
+  function profileState() {
+    try { return JSON.parse(T.native.profiles()); } catch (e) { return null; }
+  }
+
+  function profilesItem(item) {
+    const st = profileState();
+    if (!st) return null;                                          // an app without profiles
+    const name = (id) => (st.list.find((p) => p.id === id) || {}).name || '';
+    const it = item(T.t('Профиль: %s', name(st.current)), T.t('Сменить, добавить, переименовать или удалить'), () => profilesMenu());
+    it.querySelector('.a').id = 'amtv-profile-name';
+    return it;
+  }
+
+  function profilesMenu() {
+    const st = profileState();
+    if (!st) return;
+    const others = st.list.filter((p) => p.id !== st.current);
+    T.menu(T.t('Профили'), [
+      ...st.list.map((p) => ({ label: p.name, on: p.id === st.current, run: () => { if (p.id !== st.current) T.native.useProfile(p.id); } })),
+      st.list.length < 8 ? { label: '+ ' + T.t('Добавить профиль'), run: () => T.native.addProfile() } : null,
+      { label: T.t('Переименовать этот профиль'), run: () => T.native.renameProfile() },
+      others.length ? { label: T.t('Удалить профиль…'), run: () => T.menu(T.t('Удалить какой профиль?'), others.map((p) => ({
+        label: p.name, run: () => T.menu(T.t('Удалить «%s» и его вход в Apple ID на этом ТВ?', p.name), [
+          { label: T.t('Отмена'), run: () => {} },
+          { label: T.t('Удалить'), run: () => T.toast(T.native.deleteProfile(p.id) ? T.t('Профиль удалён') : T.t('Не получилось: ') + p.name) }]),
+      }))) } : null,
+    ].filter(Boolean));
+  }
+
+  // The app renamed the profile in use (its own keyboard dialog): show the new name.
+  T.profilesChanged = function () {
+    const st = profileState(), el = document.getElementById('amtv-profile-name');
+    const p = st && st.list.find((x) => x.id === st.current);
+    if (el && p) el.textContent = T.t('Профиль: %s', p.name);
   };
 
   // ---------------------------------------------------------------- detail pages

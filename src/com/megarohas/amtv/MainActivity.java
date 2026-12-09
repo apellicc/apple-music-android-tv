@@ -92,9 +92,42 @@ public class MainActivity extends Activity {
     private String storefrontReload;                          // the storefront the site was reopened in
     private String pendingPlay;                               // `--es play ra.…`, kept until the page takes it
 
+    static final String EXTRA_PROFILE_CHOSEN = "profileChosen";
+    private static int processProfile = -1;                   // whose WebView data this process uses
+    private Profiles profiles;
+    private int profile;
+
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
+        profiles = new Profiles(this, localized().getString(R_string("profile_default")));   // the "%1$d" kept
+        Intent i = getIntent();
+        // "Who's listening?" on a plain start with several profiles; not after a switch (already
+        // picked), nor for a voice command or a station to play (those go to the last profile).
+        boolean ask = processProfile < 0 && state == null && profiles.list().size() > 1 && i != null
+                && !i.getBooleanExtra(EXTRA_PROFILE_CHOSEN, false) && i.getStringExtra("play") == null && i.getStringExtra("cmd") == null;
+        if (ask) pickProfile();
+        else start(profiles.current());
+    }
+
+    /** Open the WebView on a profile's data. A process already on another profile starts over. */
+    private void start(int id) {
+        if (processProfile >= 0 && processProfile != id) {
+            restartInto(id);
+            return;
+        }
+        if (processProfile < 0) {
+            String sfx = Profiles.suffix(id);
+            if (sfx != null) WebView.setDataDirectorySuffix(sfx);
+            processProfile = id;
+        }
+        profile = id;
+        profiles.setCurrent(id);
+        Log.i(TAG, "profile " + id);
+        init();
+    }
+
+    private void init() {
         WebView.setWebContentsDebuggingEnabled(true);         // reachable only through adb
         CookieManager.getInstance().setAcceptCookie(true);
         AccessibilityManager am = (AccessibilityManager) getSystemService(ACCESSIBILITY_SERVICE);
@@ -133,6 +166,7 @@ public class MainActivity extends Activity {
     protected void onStart() {
         super.onStart();
         started = true;
+        if (pages == null) return;                            // still asking whose profile
         pages.removeCallbacks(pauseIfLeft);
         checkScreenReader();                                  // turned on in Settings meanwhile
     }
@@ -142,6 +176,7 @@ public class MainActivity extends Activity {
     protected void onStop() {
         super.onStop();
         started = false;
+        if (pages == null) return;
         pages.postDelayed(pauseIfLeft, 1200);
     }
 
@@ -150,7 +185,7 @@ public class MainActivity extends Activity {
     protected void onNewIntent(Intent i) {
         super.onNewIntent(i);
         setIntent(i);
-        playFrom(i);
+        if (web != null) playFrom(i);
     }
 
     /**
@@ -427,7 +462,7 @@ public class MainActivity extends Activity {
     // whatever the account), and MusicKit then refuses to play an account from another country
     // (CONTENT_EQUIVALENT). The page reports the account's storefront once signed in; it is kept here.
     private String home() {
-        String sf = getSharedPreferences("amtv", MODE_PRIVATE).getString("storefront", "");
+        String sf = getSharedPreferences("amtv", MODE_PRIVATE).getString(Profiles.storefrontKey(profile), "");
         return STOREFRONT.matcher(sf).matches() ? "https://music.apple.com/" + sf + "/search" : HOME;
     }
 
@@ -686,7 +721,7 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void storefront(String account, String page) {
             if (account == null || !STOREFRONT.matcher(account).matches()) return;
-            getSharedPreferences("amtv", MODE_PRIVATE).edit().putString("storefront", account).apply();
+            getSharedPreferences("amtv", MODE_PRIVATE).edit().putString(Profiles.storefrontKey(profile), account).apply();
             if (account.equals(page)) return;
             runOnUiThread(() -> {
                 if (account.equals(storefrontReload)) return;     // reopened there already: don't loop
@@ -712,6 +747,120 @@ public class MainActivity extends Activity {
         public void exit() {
             runOnUiThread(() -> moveTaskToBack(true));
         }
+
+        /** {"current":id,"list":[{"id","name"}]}: the profiles, for Settings. */
+        @JavascriptInterface
+        public String profiles() {
+            return profiles.json(profile);
+        }
+
+        /** Switch to another profile: the app starts over on its sign-in. */
+        @JavascriptInterface
+        public void useProfile(int id) {
+            runOnUiThread(() -> {
+                if (id != profile && profiles.get(id) != null) restartInto(id);
+            });
+        }
+
+        /** Ask for a name, create the profile and switch to it (it starts signed out). */
+        @JavascriptInterface
+        public void addProfile() {
+            runOnUiThread(() -> askName(str("profile_add"), "", name -> {
+                int id = profiles.add(name);
+                if (id >= 0) restartInto(id);
+            }));
+        }
+
+        @JavascriptInterface
+        public void renameProfile() {
+            runOnUiThread(() -> {
+                Profiles.Profile p = profiles.get(profile);
+                askName(str("profile_rename"), p == null ? "" : p.name, name -> {
+                    profiles.rename(profile, name);
+                    web.evaluateJavascript("window.__tv&&__tv.profilesChanged&&__tv.profilesChanged()", null);
+                });
+            });
+        }
+
+        /** Delete another profile with its sign-in and data (never the one in use). */
+        @JavascriptInterface
+        public boolean deleteProfile(int id) {
+            return profiles.remove(MainActivity.this, id, profile);
+        }
+    }
+
+    // ---------------------------------------------------------------- profiles
+
+    /** "Who's listening?" before anything loads: the chosen profile's WebView data opens. */
+    private void pickProfile() {
+        View blank = new View(this);
+        blank.setBackgroundColor(Color.BLACK);
+        setContentView(blank);
+        java.util.List<Profiles.Profile> l = profiles.list();
+        int cur = profiles.current(), checked = 0;
+        CharSequence[] names = new CharSequence[l.size() + (l.size() < Profiles.MAX ? 1 : 0)];
+        for (int i = 0; i < l.size(); i++) {
+            names[i] = l.get(i).name;
+            if (l.get(i).id == cur) checked = i;
+        }
+        if (names.length > l.size()) names[l.size()] = "+ " + str("profile_add");
+        new android.app.AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                .setTitle(str("profile_who"))
+                .setSingleChoiceItems(names, checked, (d, which) -> {
+                    d.dismiss();
+                    if (which < l.size()) start(l.get(which).id);
+                    else askName(str("profile_add"), "", name -> {
+                        int id = profiles.add(name);
+                        start(id >= 0 ? id : cur);
+                    }, () -> start(cur));
+                })
+                .setOnCancelListener(d -> start(cur))       // Back: the last profile
+                .show();
+    }
+
+    private void askName(String title, String initial, java.util.function.Consumer<String> done) {
+        askName(title, initial, done, null);
+    }
+
+    /** A name typed with the TV keyboard; empty means the default "Profile N". */
+    private void askName(String title, String initial, java.util.function.Consumer<String> done, Runnable cancelled) {
+        android.widget.EditText in = new android.widget.EditText(this);
+        in.setSingleLine(true);
+        in.setText(initial);
+        in.setSelection(in.getText().length());
+        in.setHint(str("profile_name"));
+        in.setFilters(new android.text.InputFilter[] { new android.text.InputFilter.LengthFilter(Profiles.MAX_NAME) });
+        int pad = (int) (20 * getResources().getDisplayMetrics().density);
+        FrameLayout box = new FrameLayout(this);
+        box.setPadding(pad, pad / 2, pad, 0);
+        box.addView(in);
+        boolean[] answered = { false };
+        android.app.AlertDialog d = new android.app.AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                .setTitle(title)
+                .setView(box)
+                .setPositiveButton(android.R.string.ok, (x, w) -> {
+                    answered[0] = true;
+                    done.accept(in.getText().toString());
+                })
+                .setNegativeButton(android.R.string.cancel, null)
+                .setOnDismissListener(x -> {
+                    if (!answered[0] && cancelled != null) cancelled.run();
+                })
+                .create();
+        in.setOnEditorActionListener((v, action, ev) -> {
+            d.getButton(android.app.AlertDialog.BUTTON_POSITIVE).performClick();
+            return true;
+        });
+        d.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE);
+        d.show();
+    }
+
+    /** A WebView's data directory is set once per process: start over in a new one (Restart). */
+    private void restartInto(int id) {
+        Log.i(TAG, "profile " + profile + " -> " + id + ": restarting");
+        profiles.setCurrent(id);
+        if (web != null) CookieManager.getInstance().flush();
+        startActivity(new Intent(this, Restart.class).putExtra(Restart.EXTRA_PID, android.os.Process.myPid()));
     }
 
     private void setTv(boolean on) {
@@ -856,6 +1005,7 @@ public class MainActivity extends Activity {
 
     @Override
     public boolean dispatchKeyEvent(KeyEvent e) {
+        if (web == null) return super.dispatchKeyEvent(e);    // "Who's listening?" is up
         int k = e.getKeyCode();
         if (splash != null && k != KeyEvent.KEYCODE_BACK) return true;   // nothing to press yet
         if (tv && tvDispatch(e)) return true;
@@ -917,11 +1067,15 @@ public class MainActivity extends Activity {
     @Override
     protected void onPause() {
         super.onPause();
-        CookieManager.getInstance().flush();
+        if (web != null) CookieManager.getInstance().flush();   // never before the profile's directory is set
     }
 
     @Override
     protected void onDestroy() {
+        if (web == null) {                                    // left at "Who's listening?"
+            super.onDestroy();
+            return;
+        }
         unregisterReceiver(dreams);
         AccessibilityManager am = (AccessibilityManager) getSystemService(ACCESSIBILITY_SERVICE);
         am.removeAccessibilityStateChangeListener(a11yChanged);
