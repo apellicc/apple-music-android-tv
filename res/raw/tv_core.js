@@ -1092,6 +1092,17 @@ h2 { font-size: 18px; font-weight: 600; margin: 0 48px 4px; color: #f2f2f5; whit
     });
   }
 
+  // After a fresh sign-in: Apple's sign-in service has set the session cookies (auth reflection),
+  // or 8 s passed. Until then a /v1/me/… read answers 403, and MusicKit takes a 403 there as "the
+  // sign-in is bad" and signs out in the same second: back to the sign-in screen, again and again.
+  function sessionCookies(mk) {
+    return new Promise((resolve) => {
+      const done = () => { clearTimeout(t); mk.removeEventListener('authReflectionDidComplete', done); resolve(); };
+      const t = setTimeout(done, 8000);
+      mk.addEventListener('authReflectionDidComplete', done);
+    });
+  }
+
   // The first play after launch also loads Apple's hls.js, starts the Widevine module and opens fresh
   // TLS connections to the playback hosts (each costly through the tunnel): do all that up front.
   // Idle connections close after a minute or two, so this also runs when focus rests on a station.
@@ -1208,10 +1219,13 @@ h2 { font-size: 18px; font-weight: 600; margin: 0 48px 4px; color: #f2f2f5; whit
     T.on('playbackStateDidChange', onState);
     onState();
     T.autoplay();
-    T.on('authorizationStatusDidChange', () => {
+    T.on('authorizationStatusDidChange', async () => {
       diag(Object.assign({ ev: mk.isAuthorized ? 'signed-in' : 'signed-out' }, mkState(mk)));
       clearTimeout(outTimer);
       if (!mk.isAuthorized) { outTimer = setTimeout(() => signedOut(mk), 3000); return; }
+      // Home's first reads need the session cookies of this new sign-in (see sessionCookies).
+      if (signinEl) await sessionCookies(mk);
+      if (!mk.isAuthorized) return;
       cache.clear();
       T.autoplay();
       if (signinEl) { signinEl.remove(); signinEl = null; nav.hidden = false; T.toast(T.t('Вы вошли в Apple Music')); }
